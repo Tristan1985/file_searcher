@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>跨文件内容搜索工具</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: 'Segoe UI', 'PingFang SC', sans-serif;
+    background: #f4f6f9;
+    color: #1a1a2e;
+    display: grid;
+    grid-template-columns: 280px minmax(0, 480px) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    height: 100vh;
+    overflow: hidden;
+  }
+
+  /* ── Sidebar：跨两行 ── */
+  #sidebar {
+    grid-column: 1;
+    grid-row: 1 / 3;
+    background: #fff;
+    border-right: 1px solid #e0e4ed;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+  }
+  #sidebar-header { padding: 12px 14px; border-bottom: 1px solid #e0e4ed; flex-shrink: 0; }
+  #sidebar-header h2 { font-size: 13px; font-weight: 600; color: #555; margin-bottom: 8px; }
+  #dir-row { display: flex; gap: 5px; }
+  #dir-input { flex: 1; padding: 5px 7px; border: 1px solid #dde2ee; border-radius: 6px; font-size: 11px; color: #333; outline: none; background: #f8f9ff; min-width: 0; }
+  #btn-browse { padding: 5px 8px; border: none; border-radius: 6px; cursor: pointer; font-size: 13px; background: #eef1fb; color: #4f7cff; flex-shrink: 0; }
+  #btn-browse:hover { background: #dce3ff; }
+  #file-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 4px 0; min-height: 0; }
+  .folder-group { border-bottom: 1px solid #f0f2f8; }
+  .folder-header { display: flex; align-items: center; gap: 5px; padding: 5px 10px; cursor: pointer; background: #f8f9ff; font-size: 11px; font-weight: 600; color: #555; user-select: none; }
+  .folder-chk { accent-color: #4f7cff; width: 12px; height: 12px; cursor: pointer; flex-shrink: 0; }
+  .folder-header:hover { background: #eef1fb; }
+  .folder-toggle { font-size: 10px; color: #aaa; width: 10px; flex-shrink: 0; }
+  .folder-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .folder-count { color: #aaa; font-weight: 400; flex-shrink: 0; font-size: 10px; }
+  .folder-files { padding-left: 6px; }
+  .file-item { display: flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 11px; }
+  .file-item:hover { background: #f0f4ff; }
+  .file-item input[type=checkbox] { accent-color: #4f7cff; width: 12px; height: 12px; cursor: pointer; flex-shrink: 0; }
+  .file-item .file-icon { font-size: 12px; flex-shrink: 0; }
+  .file-item .file-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #select-all-row { padding: 7px 14px; border-top: 1px solid #e0e4ed; display: flex; align-items: center; gap: 7px; font-size: 12px; color: #888; flex-shrink: 0; background: #fff; }
+  #select-all-row input { accent-color: #4f7cff; }
+  #btn-build { margin-left: auto; padding: 4px 10px; border: none; border-radius: 6px; background: #4f7cff; color: #fff; font-size: 11px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
+  #btn-build:hover { background: #3a63e0; }
+
+  /* ── 搜索栏：跨第2、3列，第1行 ── */
+  #search-bar {
+    grid-column: 2 / 4;
+    grid-row: 1;
+    padding: 12px 18px 10px;
+    background: #fff;
+    border-bottom: 1px solid #e0e4ed;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  #search-bar h1 { font-size: 15px; font-weight: 700; color: #1a1a2e; margin-bottom: 9px; }
+  #search-row { display: flex; gap: 8px; margin-bottom: 9px; }
+  #search-input { flex: 1; padding: 8px 12px; border: 1.5px solid #dde2ee; border-radius: 8px; font-size: 13px; outline: none; }
+  #search-input:focus { border-color: #4f7cff; box-shadow: 0 0 0 3px rgba(79,124,255,0.1); }
+  #btn-search { padding: 8px 20px; background: #4f7cff; color: #fff; border: none; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; flex-shrink: 0; }
+  #btn-search:hover { background: #3a63e0; }
+  .scope-row { display: flex; align-items: center; gap: 5px; margin-bottom: 9px; flex-wrap: wrap; }
+  .scope-row > span:first-child { font-size: 12px; color: #888; font-weight: 500; }
+  .scope-btn { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; border: 1px solid #dde2ee; background: #f4f6f9; color: #888; cursor: pointer; }
+  .scope-btn.active { border-color: #4f7cff; background: rgba(79,124,255,0.12); color: #4f7cff; }
+  .match-btn { padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; border: 1px solid #dde2ee; background: #f4f6f9; color: #888; cursor: pointer; }.match-btn.active { border-color: #4f7cff; background: rgba(79,124,255,0.12); color: #4f7cff; }
+  #scope-hint { font-size: 11px; color: #bbb; margin-left: 2px; }
+  #quick-panel { background: #f8f9ff; border: 1px solid #e8ecf8; border-radius: 10px; padding: 9px 12px; }
+  .quick-tab-row { display: flex; align-items: center; gap: 4px; margin-bottom: 7px; flex-wrap: wrap; }
+  .quick-label { font-size: 12px; font-weight: 500; color: #888; }
+  .tab-btn { padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; border: 1px solid #dde2ee; background: #f4f6f9; color: #888; cursor: pointer; }
+  .tab-btn.active { background: #4f7cff; color: #fff; border-color: #4f7cff; }
+  #btn-edit { margin-left: auto; padding: 3px 9px; border-radius: 999px; font-size: 12px; border: 1px solid #dde2ee; background: #f4f6f9; color: #888; cursor: pointer; }
+  #subject-area { display: flex; flex-wrap: wrap; gap: 5px; min-height: 24px; }
+  .kw-chip { display: inline-flex; align-items: center; gap: 2px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; cursor: pointer; border: 1px solid #dde2ee; background: #fff; color: #333; transition: all 0.15s; }
+  .kw-chip:hover { border-color: #4f7cff; color: #4f7cff; }
+  .kw-del { color: #e05252; font-size: 13px; line-height: 1; padding: 0 1px; cursor: pointer; }
+  #add-row { display: none; align-items: center; gap: 6px; margin-top: 7px; }
+  #new-keyword { flex: 1; padding: 5px 9px; border: 1px solid #dde2ee; border-radius: 8px; font-size: 12px; outline: none; }
+  #btn-add-kw { padding: 5px 11px; border: none; border-radius: 8px; background: #4f7cff; color: #fff; font-size: 12px; cursor: pointer; }
+  #btn-cancel-edit { padding: 5px 11px; border: 1px solid #dde2ee; border-radius: 8px; background: #f4f6f9; color: #888; font-size: 12px; cursor: pointer; }
+
+  /* ── status bar：附在搜索栏内底部 ── */
+  #status-bar { padding: 6px 0 0; font-size: 12px; color: #888; display: flex; align-items: center; min-height: 22px; }
+  #status-bar.error { color: #e05252; }
+  #status-bar.success { color: #3aaa6e; }
+
+  /* ── 结果列：独立 Grid 单元格，第2列第2行 ── */
+  #results-wrapper {
+    grid-column: 2;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+    border-right: 1px solid #e0e4ed;
+    background: #f4f6f9;
+  }
+  #results-area {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 12px;
+    min-height: 0;
+  }
+
+  .result-card {
+    margin-bottom: 9px;  /* ← 用 margin 代替 gap */
+  }
+  .result-card:last-child {
+    margin-bottom: 0;
+  }
+
+
+
+  #results-footer { padding: 7px 14px; border-top: 1px solid #e0e4ed; background: #fff; flex-shrink: 0; min-height: 32px; }
+
+  /* ── 预览列：独立 Grid 单元格，第3列第2行 ── */
+  #preview-panel {
+    grid-column: 3;
+    grid-row: 2;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+    background: #f8f9ff;
+  }
+  #preview-toolbar { display: none; align-items: center; gap: 7px; padding: 8px 14px; background: #fff; border-bottom: 1px solid #e0e4ed; flex-shrink: 0; }
+  #preview-title { flex: 1; font-size: 12px; font-weight: 500; color: #333; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  #preview-page-info { font-size: 12px; color: #aaa; flex-shrink: 0; white-space: nowrap; }
+  #btn-prev-page, #btn-next-page { padding: 4px 9px; border: 1px solid #dde2ee; border-radius: 6px; background: #fff; color: #555; font-size: 12px; cursor: pointer; flex-shrink: 0; }
+  #btn-prev-page:hover, #btn-next-page:hover { background: #f0f4ff; }
+  #btn-open-file { padding: 4px 13px; border: none; border-radius: 6px; background: #4f7cff; color: #fff; font-size: 12px; cursor: pointer; font-weight: 500; flex-shrink: 0; }
+  #btn-open-file:hover { background: #3a63e0; }
+  #preview-content { flex: 1; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+  #preview-footer { padding: 7px 14px; border-top: 1px solid #e0e4ed; background: #fff; flex-shrink: 0; min-height: 32px; }
+  #preview-empty { text-align: center; padding: 50px 0; color: #bbb; font-size: 13px; }
+  #preview-empty .icon { font-size: 38px; margin-bottom: 10px; }
+  #preview-img { width: 100%; border-radius: 6px; box-shadow: 0 2px 12px rgba(0,0,0,0.1); display: none; }
+  #preview-loading { display: none; text-align: center; padding: 40px 0; color: #888; font-size: 13px; }
+  #preview-text-box { display: none; background: #fff; border: 1px solid #e0e4ed; border-radius: 8px; padding: 12px 14px; }
+  #preview-text-label { font-size: 11px; color: #aaa; margin-bottom: 7px; font-weight: 500; }
+  #preview-text { font-size: 12px; color: #555; line-height: 1.8; white-space: pre-wrap; user-select: text; }
+
+  /* ── 结果卡片 ── */
+  .result-card { background: #fff; border-radius: 10px; border: 1px solid #e0e4ed; overflow: hidden; }
+  .result-header { display: flex; align-items: center; gap: 7px; padding: 9px 12px; cursor: pointer; background: #f8f9ff; border-bottom: 1px solid #e8ecf8; }
+  .result-header:hover { background: #eef1fb; }
+  .result-header .file-icon { font-size: 15px; flex-shrink: 0; }
+  .result-header .file-title { flex: 1; font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .hit-badge { background: #4f7cff; color: #fff; padding: 2px 7px; border-radius: 12px; font-size: 11px; font-weight: 600; flex-shrink: 0; white-space: nowrap; }
+  .open-btn { padding: 3px 9px; background: #eef1fb; color: #4f7cff; border: none; border-radius: 6px; font-size: 11px; cursor: pointer; font-weight: 500; flex-shrink: 0; white-space: nowrap; }
+  .open-btn:hover { background: #4f7cff; color: #fff; }
+  .result-hits { padding: 0; }
+  .hit-item { padding: 8px 12px; border-bottom: 1px solid #f0f2f8; cursor: pointer; }
+  .hit-item:last-child { border-bottom: none; }
+  .hit-item:hover { background: #f4f7ff; }
+  .hit-meta { display: flex; gap: 7px; align-items: center; margin-bottom: 3px; flex-wrap: wrap; }
+  .hit-section { font-size: 11px; font-weight: 600; color: #4f7cff; background: #eef1fb; padding: 2px 6px; border-radius: 4px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit-page { font-size: 11px; color: #aaa; flex-shrink: 0; }
+  .hit-snippet { font-size: 12px; color: #555; line-height: 1.6; word-break: break-all; }
+  .hit-snippet mark { background: #fff3b0; color: #b8860b; padding: 0 2px; border-radius: 2px; font-weight: 600; }
+  .hits-collapsed .hit-item:not(:first-child) { display: none; }
+  .toggle-more { padding: 6px 12px; font-size: 12px; color: #4f7cff; cursor: pointer; text-align: center; background: #fafbff; border-top: 1px solid #e8ecf8; }
+  .toggle-more:hover { background: #eef1fb; }
+
+  #empty-state { text-align: center; padding: 50px 0; color: #bbb; font-size: 13px; width: 100%; }
+  #empty-state .icon { font-size: 38px; margin-bottom: 10px; }
+
+  .spinner { display: inline-block; width: 13px; height: 13px; border: 2px solid #dde2ee; border-top-color: #4f7cff; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; margin-right: 5px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h2>文件目录</h2>
+    <div id="dir-row">
+      <input id="dir-input" type="text" placeholder="点击📂选择目录..." readonly>
+      <button id="btn-browse" title="选择文件夹">📂</button>
+    </div>
+  </div>
+  <div id="file-list">
+    <div style="padding:18px 12px;color:#bbb;font-size:12px;text-align:center;">请先选择目录</div>
+  </div>
+  <div id="select-all-row">
+    <input type="checkbox" id="chk-all" checked>
+    <label for="chk-all">全选 / 取消</label>
+    <button id="btn-build">建立索引</button>
+  </div>
+</div>
+
+<div id="search-bar">
+  <h1>🔍 跨文件内容搜索</h1>
+  <div id="search-row">
+    <input id="search-input" type="text" placeholder="输入检索词，按 Enter 搜索...">
+    <button id="btn-search">搜索</button>
+  </div>
+  <div class="scope-row">
+    <span>匹配方式</span>
+    <button class="match-btn active" data-match="exact">精确搜索</button>
+    <button class="match-btn" data-match="fuzzy">模糊搜索</button>
+  </div>
+  <div class="scope-row">
+    <span>检索范围</span>
+    <button class="scope-btn active" data-scope="all">全文</button>
+    <button class="scope-btn" data-scope="fs">财务报表</button>
+    <button class="scope-btn" data-scope="notes">报表项目注释</button>
+    <span id="scope-hint">范围：全部内容</span>
+  </div>
+
+  <div id="quick-panel">
+    <div class="quick-tab-row">
+      <span class="quick-label">快捷检索</span>
+      <button class="tab-btn active" data-group="highlight">⭐ 重点关注</button>
+      <button class="tab-btn" data-group="common">常用关键词</button>
+      <button class="tab-btn" data-group="bs">资产负债表</button>
+      <button class="tab-btn" data-group="is">利润表</button>
+      <button class="tab-btn" data-group="cf">现金流量表</button>
+      <button id="btn-edit">✏️ 编辑</button>
+    </div>
+    <div id="subject-area"></div>
+    <div id="add-row">
+      <input id="new-keyword" placeholder="输入新关键词...">
+      <button id="btn-add-kw">添加</button>
+      <button id="btn-cancel-edit">完成</button>
+    </div>
+  </div>
+  <div id="status-bar">请点击 📂 选择目录，扫描后勾选文件并点击「建立索引」。</div>
+</div>
+
+<div id="results-wrapper">
+  <div id="results-area">
+    <div id="empty-state">
+      <div class="icon">📄</div>
+      搜索结果将在这里显示
+    </div>
+  </div>
+  <div id="results-footer"></div>
+</div>
+
+<div id="preview-panel">
+  <div id="preview-toolbar">
+    <span id="preview-title"></span>
+    <span id="preview-page-info"></span>
+    <button id="btn-prev-page">◀ 上一页</button>
+    <button id="btn-next-page">下一页 ▶</button>
+    <button id="btn-open-file">打开文件</button>
+  </div>
+  <div id="preview-content">
+    <div id="preview-empty">
+      <div class="icon">👈</div>
+      点击左侧搜索结果预览页面内容
+    </div>
+    <img id="preview-img" alt="页面预览">
+    <div id="preview-loading"><span class="spinner"></span>正在渲染页面...</div>
+    <div id="preview-text-box">
+      <div id="preview-text-label">📄 本页文本（可选中复制）</div>
+      <div id="preview-text"></div>
+    </div>
+  </div>
+  <div id="preview-footer"></div>
+</div>
+
+<script>
+let api = null;
+let lastKeyword = '';
+let activeScope = 'all';
+let activeGroup = 'highlight';
+let editMode = false;
+let previewState = { filepath: '', page: 1, totalPages: 1 };
+
+const data = {
+  highlight: ['商誉','递延所得税','研发费用','少数股东权益','应收账款','存货','在建工程','长期股权投资'],
+  common:    ['管理层讨论与分析','重要事项','关联交易','或有事项','期后事项','重大合同'],
+  bs: ['货币资金','交易性金融资产','应收票据','应收账款','其他应收款','预付款项','存货','长期股权投资','固定资产','在建工程','无形资产','商誉','递延所得税资产','短期借款','交易性金融负债','应付账款','合同负债','长期借款','应付债券','未分配利润','归属于母公司所有者权益'],
+  is:  ['营业收入','营业成本','税金及附加','销售费用','管理费用','研发费用','财务费用','投资收益','公允价值变动收益','资产减值损失','营业外收入','所得税费用','净利润','归属于母公司股东的净利润','少数股东损益'],
+  cf:  ['经营活动产生的现金流量净额','购建固定资产']
+};
+
+// ---- API 初始化 ----
+function initAPI() {
+  if (window.pywebview && window.pywebview.api) {
+    api = window.pywebview.api;
+  }
+}
+window.addEventListener('pywebviewready', initAPI);
+let _pc = 0;
+const _pt = setInterval(function() {
+  _pc++;
+  if (window.pywebview && window.pywebview.api) { initAPI(); clearInterval(_pt); }
+  if (_pc >= 50) clearInterval(_pt);
+}, 100);
+
+// ---- 工具函数 ----
+function getFileIcon(name) {
+  var ext = name.split('.').pop().toLowerCase();
+  if (ext === 'pdf') return '📕';
+  if (ext === 'docx' || ext === 'doc') return '📘';
+  if (ext === 'xlsx' || ext === 'xls') return '📗';
+  return '📄';
+}
+
+function setStatus(msg, type) {
+  var bar = document.getElementById('status-bar');
+  bar.className = type || '';
+  bar.innerHTML = msg;
+}
+
+function escapeHtml(t) {
+  return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function highlightKeyword(text, keyword) {
+  if (!keyword) return escapeHtml(text);
+  var esc = keyword.trim().replace(/\s+/g,'').split('').map(function(c){ return c.replace(/[.*+?^()|[\]\\]/g,'\\$&'); }).join('\\s*');
+  try {
+    return escapeHtml(text).replace(new RegExp(esc,'gi'), function(m){ return '<mark>' + m + '</mark>'; });
+  } catch(e) { return escapeHtml(text); }
+}
+
+function getPageLabel(filename, page) {
+  var ext = filename.split('.').pop().toLowerCase();
+  return (ext==='xlsx'||ext==='xls') ? ('第 ' + page + ' 行') : ('第 ' + page + ' 页');
+}
+
+// ---- 文件列表 ----
+function renderFileList(files) {
+  var list = document.getElementById('file-list');
+  if (!files.length) {
+    list.innerHTML = '<div style="padding:18px 12px;color:#bbb;font-size:12px;text-align:center;">未找到支持的文件</div>';
+    return;
+  }
+  var groups = {};
+  files.forEach(function(f, i) {
+    var parts = f.name.replace(/\\/g,'/').split('/');
+    var dirPath = document.getElementById('dir-input').value;
+    var dirName = dirPath ? dirPath.replace(/\\/g, '/').split('/').filter(Boolean).pop() : '根目录';
+    var folder = parts.length > 1 ? parts.slice(0, -1).join('/') : dirName;
+    var fname = parts[parts.length-1];
+    if (!groups[folder]) groups[folder] = [];
+    groups[folder].push({ name: f.name, path: f.path, fname: fname, idx: i });
+  });
+  var html = '';
+  for (var folder in groups) {
+    var items = groups[folder];
+    var filesHtml = items.map(function(f) {
+      return '<div class="file-item">' +
+        '<input type="checkbox" class="file-chk" data-idx="' + f.idx + '" data-path="' + escapeHtml(f.path) + '" checked>' +
+        '<span class="file-icon">' + getFileIcon(f.fname) + '</span>' +
+        '<span class="file-name" title="' + escapeHtml(f.path) + '">' + escapeHtml(f.fname) + '</span>' +
+        '</div>';
+    }).join('');
+    html += '<div class="folder-group">' +
+      '<div class="folder-header">' +
+        '<span class="folder-toggle">▾</span>' +
+        '<input type="checkbox" class="folder-chk" checked>' +
+        '<span>📁</span>' +
+        '<span class="folder-name" title="' + escapeHtml(folder) + '">' + escapeHtml(folder) + '</span>' +
+        '<span class="folder-count">' + items.length + ' 个</span>' +
+      '</div>' +
+      '<div class="folder-files">' + filesHtml + '</div>' +
+      '</div>';
+  }
+  list.innerHTML = html;
+  list.querySelectorAll('.folder-header').forEach(function(h) {
+    var folderChk = h.querySelector('.folder-chk');
+    var fd = h.nextElementSibling;
+
+    // 折叠/展开：点击 header 非 checkbox 区域
+    h.addEventListener('click', function(e) {
+      if (e.target === folderChk) return; // checkbox 点击由下方单独处理
+      var tg = h.querySelector('.folder-toggle');
+      var open = fd.style.display !== 'none';
+      fd.style.display = open ? 'none' : 'block';
+      tg.textContent = open ? '▸' : '▾';
+    });
+
+    // 文件夹 checkbox：全选/取消该文件夹内所有文件
+    folderChk.addEventListener('change', function() {
+      fd.querySelectorAll('.file-chk').forEach(function(c) {
+        c.checked = folderChk.checked;
+      });
+    });
+
+    // 子文件 checkbox 变动时，同步文件夹 checkbox 状态
+    fd.querySelectorAll('.file-chk').forEach(function(c) {
+      c.addEventListener('change', function() {
+        var all = fd.querySelectorAll('.file-chk');
+        var checkedCount = fd.querySelectorAll('.file-chk:checked').length;
+        folderChk.indeterminate = checkedCount > 0 && checkedCount < all.length;
+        folderChk.checked = checkedCount === all.length;
+      });
+    });
+  });
+}
+
+function getCheckedPaths() {
+  return Array.from(document.querySelectorAll('.file-chk:checked')).map(function(c){ return c.dataset.path; });
+}
+
+document.getElementById('chk-all').addEventListener('change', function() {
+  var checked = this.checked;
+  document.querySelectorAll('.file-chk').forEach(function(c){ c.checked = checked; });
+});
+
+// ---- 📂 选择目录（只扫描，不建索引）----
+document.getElementById('btn-browse').addEventListener('click', async function() {
+  if (!api) { setStatus('界面尚未就绪，请稍后再试', 'error'); return; }
+  var res = await api.select_directory();
+  if (!res.success) return;
+  document.getElementById('dir-input').value = res.path;
+  setStatus('<span class="spinner"></span>正在扫描目录...');
+  var scanRes = await api.set_directory(res.path);
+  if (!scanRes.success) { setStatus(scanRes.message, 'error'); return; }
+  renderFileList(scanRes.files);
+  if (!scanRes.files.length) { setStatus('未找到支持的文件（Word / Excel / PDF）', 'error'); return; }
+  setStatus('找到 ' + scanRes.files.length + ' 个文件，请勾选后点击「建立索引」。');
+});
+
+// ---- 建立索引 ----
+document.getElementById('btn-build').addEventListener('click', async function() {
+  if (!api) { setStatus('界面尚未就绪，请稍后再试', 'error'); return; }
+  var paths = getCheckedPaths();
+  if (!paths.length) { setStatus('请先勾选至少一个文件', 'error'); return; }
+  setStatus('<span class="spinner"></span>正在建立索引，共 ' + paths.length + ' 个文件...');
+  var indexRes = await api.build_index(paths);
+  if (indexRes.success) {
+    var msg = '就绪：已索引 ' + paths.length + ' 个文件，可以开始搜索。';
+    if (indexRes.errors && indexRes.errors.length) msg += ' 失败 ' + indexRes.errors.length + ' 个。';
+    setStatus(msg, indexRes.errors && indexRes.errors.length ? 'error' : 'success');
+  }
+});
+
+// ---- 搜索 ----
+
+async function doSearch() {
+  var keyword = document.getElementById('search-input').value.trim();
+  if (!keyword) { setStatus('请输入检索词', 'error'); return; }
+  var paths = getCheckedPaths();
+  if (!paths.length) { setStatus('请先勾选至少一个文件', 'error'); return; }
+  lastKeyword = keyword;
+  setStatus('<span class="spinner"></span>正在搜索「' + escapeHtml(keyword) + '」...');
+  var res = await api.search(keyword, paths, activeScope, activeMatch);
+  if (!res.success) { setStatus(res.message, 'error'); return; }
+  renderResults(res.results, keyword);
+  if (!res.results.length) {
+    setStatus('未找到包含「' + escapeHtml(keyword) + '」的内容。');
+  } else {
+    var total = res.results.reduce(function(s,r){ return s + r.hit_count; }, 0);
+    setStatus('在 ' + res.results.length + ' 个文件中找到 ' + total + ' 处匹配。', 'success');
+  }
+}
+
+document.getElementById('btn-search').addEventListener('click', doSearch);
+document.getElementById('search-input').addEventListener('keydown', function(e){ if (e.key==='Enter') doSearch(); });
+
+// ---- 渲染结果 ----
+function renderResults(results, keyword) {
+  var area = document.getElementById('results-area');
+  if (!results.length) {
+    area.innerHTML = '<div id="empty-state"><div class="icon">🔎</div>没有找到匹配的内容</div>';
+    return;
+  }
+  area.innerHTML = results.map(function(r) {
+    var firstHit = r.hits[0];
+    var hitsHtml = r.hits.map(function(h) {
+      return '<div class="hit-item" data-filepath="' + escapeHtml(r.filepath) + '" data-page="' + h.page + '">' +
+        '<div class="hit-meta">' +
+          '<span class="hit-section" title="' + escapeHtml(h.section) + '">' + escapeHtml(h.section) + '</span>' +
+          '<span class="hit-page">' + getPageLabel(r.filename, h.page) + '</span>' +
+        '</div>' +
+        '<div class="hit-snippet">' + highlightKeyword(h.snippet, keyword) + '</div>' +
+        '</div>';
+    }).join('');
+    var collapsed = r.hits.length > 1 ? 'hits-collapsed' : '';
+    var toggleHtml = r.hits.length > 1
+      ? '<div class="toggle-more" data-expanded="false">展开全部 ' + r.hits.length + ' 处结果 ▾</div>' : '';
+    return '<div class="result-card">' +
+      '<div class="result-header" data-filepath="' + escapeHtml(r.filepath) + '" data-page="' + firstHit.page + '">' +
+        '<span class="file-icon">' + getFileIcon(r.filename) + '</span>' +
+        '<span class="file-title" title="' + escapeHtml(r.filepath) + '">' + escapeHtml(r.filename) + '</span>' +
+        '<span class="hit-badge">' + r.hit_count + ' 处</span>' +
+        '<button class="open-btn" data-filepath="' + escapeHtml(r.filepath) + '" data-page="' + firstHit.page + '">打开文件</button>' +
+      '</div>' +
+      '<div class="result-hits ' + collapsed + '">' + hitsHtml + '</div>' +
+      toggleHtml +
+      '</div>';
+  }).join('');
+
+  area.querySelectorAll('.open-btn').forEach(function(btn) {
+    btn.addEventListener('click', async function(e) {
+      e.stopPropagation();
+      await api.open_file(btn.dataset.filepath, parseInt(btn.dataset.page), lastKeyword);
+    });
+  });
+  area.querySelectorAll('.result-header').forEach(function(header) {
+    header.addEventListener('click', async function(e) {
+      if (e.target.classList.contains('open-btn')) return;
+      await showPreview(header.dataset.filepath, parseInt(header.dataset.page));
+    });
+  });
+  area.querySelectorAll('.hit-item').forEach(function(item) {
+    item.addEventListener('click', async function() {
+      await showPreview(item.dataset.filepath, parseInt(item.dataset.page));
+    });
+  });
+  area.querySelectorAll('.toggle-more').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var hitsDiv = btn.previousElementSibling;
+      var expanded = btn.dataset.expanded === 'true';
+      if (expanded) {
+        hitsDiv.classList.add('hits-collapsed');
+        btn.dataset.expanded = 'false';
+        btn.textContent = '展开全部 ' + hitsDiv.querySelectorAll('.hit-item').length + ' 处结果 ▾';
+      } else {
+        hitsDiv.classList.remove('hits-collapsed');
+        btn.dataset.expanded = 'true';
+        btn.textContent = '收起 ▴';
+      }
+    });
+  });
+}
+
+// ---- 页面预览 ----
+async function showPreview(filepath, page) {
+  var ext = filepath.split('.').pop().toLowerCase();
+  if (ext==='docx'||ext==='xlsx'||ext==='xls') {
+    await api.open_file(filepath, page, lastKeyword);
+    return;
+  }
+  previewState.filepath = filepath;
+  previewState.page = page;
+  var toolbar  = document.getElementById('preview-toolbar');
+  var empty    = document.getElementById('preview-empty');
+  var img      = document.getElementById('preview-img');
+  var loading  = document.getElementById('preview-loading');
+  var textBox  = document.getElementById('preview-text-box');
+  var textEl   = document.getElementById('preview-text');
+  var titleEl  = document.getElementById('preview-title');
+  var pageInfo = document.getElementById('preview-page-info');
+  toolbar.style.display = 'flex';
+  empty.style.display = 'none';
+  img.style.display = 'none';
+  textBox.style.display = 'none';
+  loading.style.display = 'block';
+  titleEl.textContent = filepath.split('\\').pop();
+  var res = await api.render_page(filepath, page);
+  loading.style.display = 'none';
+  if (!res.success) {
+    empty.style.display = 'block';
+    empty.innerHTML = '<div class="icon">⚠️</div>预览失败：' + escapeHtml(res.message);
+    return;
+  }
+  previewState.totalPages = res.total_pages;
+  pageInfo.textContent = '第 ' + res.page + ' 页 / 共 ' + res.total_pages + ' 页';
+  img.src = 'data:image/png;base64,' + res.image;
+  img.style.display = 'block';
+  if (res.text) {
+    textEl.textContent = res.text;
+    textBox.style.display = 'block';
+  }
+  document.getElementById('btn-open-file').onclick = async function() {
+    await api.open_file(previewState.filepath, previewState.page, lastKeyword);
+  };
+}
+
+document.getElementById('btn-prev-page').addEventListener('click', async function() {
+  if (previewState.filepath && previewState.page > 1)
+    await showPreview(previewState.filepath, previewState.page - 1);
+});
+document.getElementById('btn-next-page').addEventListener('click', async function() {
+  if (previewState.filepath && previewState.page < previewState.totalPages)
+    await showPreview(previewState.filepath, previewState.page + 1);
+});
+
+// ---- 快捷检索面板 ----
+function renderSubjects() {
+  var area = document.getElementById('subject-area');
+  if (!area) return;
+  var list = data[activeGroup] || [];
+  var canEdit = editMode && (activeGroup==='highlight' || activeGroup==='common');
+  area.innerHTML = list.map(function(s) {
+    var delBtn = canEdit ? '<span class="kw-del" data-name="' + escapeHtml(s) + '">×</span>' : '';
+    return '<span class="kw-chip" data-name="' + escapeHtml(s) + '">' +
+      '<span class="kw-label">' + escapeHtml(s) + '</span>' +
+      delBtn +
+      '</span>';
+  }).join('');
+
+  area.querySelectorAll('.kw-chip').forEach(function(chip) {
+    chip.querySelector('.kw-label').addEventListener('click', function() {
+      document.getElementById('search-input').value = chip.dataset.name;
+      lastKeyword = chip.dataset.name;
+      doSearch();
+    });
+  });
+  area.querySelectorAll('.kw-del').forEach(function(el) {
+    el.addEventListener('click', function(e) {
+      e.stopPropagation();
+      var name = el.dataset.name;
+      data[activeGroup] = data[activeGroup].filter(function(x){ return x !== name; });
+      renderSubjects();
+    });
+  });
+}
+
+document.querySelectorAll('.tab-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    activeGroup = btn.dataset.group;
+    editMode = false;
+    document.getElementById('add-row').style.display = 'none';
+    document.getElementById('btn-edit').textContent = '✏️ 编辑';
+    document.querySelectorAll('.tab-btn').forEach(function(b){ b.classList.remove('active'); });
+    btn.classList.add('active');
+    var canEdit = activeGroup==='highlight' || activeGroup==='common';
+    document.getElementById('btn-edit').style.display = canEdit ? '' : 'none';
+    renderSubjects();
+  });
+});
+
+document.querySelectorAll('.scope-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    activeScope = btn.dataset.scope;
+    var hints = { all:'范围：全部内容', fs:'范围：二、财务报表', notes:'范围：七、合并财务报表项目注释' };
+    document.getElementById('scope-hint').textContent = hints[activeScope];
+    document.querySelectorAll('.scope-btn').forEach(function(b){ b.classList.remove('active'); });
+    btn.classList.add('active');
+  });
+});
+
+let activeMatch = 'exact';
+
+document.querySelectorAll('.match-btn').forEach(function(btn) {
+  btn.addEventListener('click', function() {
+    activeMatch = btn.dataset.match;
+    document.querySelectorAll('.match-btn').forEach(function(b){ b.classList.remove('active'); });
+    btn.classList.add('active');
+  });
+});
+
+document.getElementById('btn-edit').addEventListener('click', function() {
+  editMode = !editMode;
+  document.getElementById('add-row').style.display = editMode ? 'flex' : 'none';
+  document.getElementById('btn-edit').textContent = editMode ? '✏️ 编辑中' : '✏️ 编辑';
+  renderSubjects();
+});
+document.getElementById('btn-cancel-edit').addEventListener('click', function() {
+  editMode = false;
+  document.getElementById('add-row').style.display = 'none';
+  document.getElementById('btn-edit').textContent = '✏️ 编辑';
+  renderSubjects();
+});
+document.getElementById('btn-add-kw').addEventListener('click', function() {
+  var input = document.getElementById('new-keyword');
+  var val = input.value.trim();
+  if (val && !data[activeGroup].includes(val)) {
+    data[activeGroup].push(val);
+    input.value = '';
+    renderSubjects();
+  }
+});
+document.getElementById('new-keyword').addEventListener('keydown', function(e) {
+  if (e.key==='Enter') document.getElementById('btn-add-kw').click();
+});
+
+renderSubjects();
+</script>
+</body>
+</html>
